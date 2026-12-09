@@ -58,6 +58,7 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:20px 8px}
   <div class="card metric"><small>GNV por dia</small><strong id="gnvDisplay">R$ 0,00</strong></div>
   <div class="card metric"><small>Ganhos neste mês</small><strong id="monthIncome">R$ 0,00</strong></div>
   <div class="card metric"><small>Despesas lançadas</small><strong id="monthExpense">R$ 0,00</strong></div>
+  <div class="card metric"><small>Saldo do mês</small><strong id="monthNet">R$ 0,00</strong></div>
  </div>
  <div class="section-title">Resumo das dívidas</div>
  <div class="grid"><div class="card metric"><small>Saldo devedor do mês</small><strong id="monthDebtDashboard" class="red">R$ 0,00</strong></div><div class="card metric"><small>Saldo devedor total</small><strong id="debtBalanceDashboard" class="red">R$ 0,00</strong></div></div>
@@ -144,22 +145,22 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:20px 8px}
  <div class="grid">
   <div class="card metric"><small>Na conta</small><strong id="bankBalance">R$ 0,00</strong></div>
   <div class="card metric"><small>Em espécie</small><strong id="cashBalance">R$ 0,00</strong></div>
-  <div class="card metric"><small>Total disponível</small><strong id="totalBalance">R$ 0,00</strong></div>
+  <div class="card metric"><small>Saldo geral atualizado</small><strong id="totalBalance">R$ 0,00</strong></div>
   <div class="card metric"><small>Pagamentos registrados</small><strong id="paidTotal">R$ 0,00</strong></div>
  </div>
- <div class="section-title">Atualizar saldos</div>
+ <div class="section-title">Informar saldo inicial / ajustar saldo base</div>
  <div class="card">
   <form id="balanceForm">
    <div class="formgrid">
-    <div><label>Saldo na conta (R$)</label><input type="number" id="bankInput" min="0" step="0.01"></div>
-    <div><label>Dinheiro em espécie (R$)</label><input type="number" id="cashInput" min="0" step="0.01"></div>
+    <div><label>Saldo base na conta (R$)</label><input type="number" id="bankInput" step="0.01"></div>
+    <div><label>Saldo base em espécie (R$)</label><input type="number" id="cashInput" step="0.01"></div>
    </div>
    <div class="actions"><button type="submit">Atualizar saldos</button></div>
   </form>
  </div>
  <div class="section-title">Backup dos seus dados</div>
  <div class="card">
-  <p class="muted">Seus registros ficam salvos neste navegador/aparelho. Exporte uma cópia para guardar ou transferir. Não há sincronização automática entre aparelhos.</p>
+  <p class="muted">O saldo geral é calculado pelo saldo base informado + todos os ganhos − despesas pagas. O saldo do mês considera os ganhos e despesas pagas do mês atual. Seus registros ficam salvos neste navegador/aparelho. Exporte uma cópia para guardar ou transferir. Não há sincronização automática entre aparelhos.</p>
   <div class="actions"><button onclick="exportData()">Exportar backup</button><button class="secondary" onclick="document.getElementById('importFile').click()">Importar backup</button><input id="importFile" type="file" accept="application/json" hidden></div>
   <p class="muted" style="margin-top:12px">Dica: exporte um backup periodicamente. Limpar os dados do navegador pode apagar seus registros.</p>
  </div>
@@ -184,6 +185,19 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:20px 8px}
   <div class="actions" style="margin-top:14px"><button type="submit">Confirmar pagamento</button></div>
  </form>
 </dialog>
+<dialog id="editDialog">
+ <button class="close small" onclick="document.getElementById('editDialog').close()">Fechar</button>
+ <h3 id="editTitle">Editar lançamento</h3>
+ <form id="editForm">
+  <input type="hidden" id="editId"><input type="hidden" id="editType">
+  <label>Data</label><input type="date" id="editDate" required>
+  <div id="editIncomeFields"><label>Origem do ganho</label><select id="editSource"><option>99</option><option>Uber</option><option>Corrida particular</option></select><label>Como recebeu?</label><select id="editMethod"><option>Pix/transferência</option><option>Dinheiro</option><option>Cartão</option><option>Outro</option></select></div>
+  <div id="editExpenseFields"><label>Categoria</label><select id="editCategory"><option>GNV</option><option>Manutenção</option><option>Alimentação durante trabalho</option><option>Lavagem</option><option>Pedágio/estacionamento</option><option>Outra</option></select><label><input type="checkbox" id="editUnpaid" style="width:auto"> Ainda não paguei</label></div>
+  <label>Valor (R$)</label><input type="number" id="editAmount" min="0.01" step="0.01" required>
+  <label>Observação</label><input id="editNote">
+  <div class="actions" style="margin-top:14px"><button type="submit">Salvar alterações</button></div>
+ </form>
+</dialog>
 <script>
 const KEY='meuControleMotorista_novo_v1';
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -199,6 +213,11 @@ function monthItems(a){const m=today().slice(0,7);return a.filter(x=>x.date?.sta
 function render(){
  const inc=monthItems(state.incomes),exp=monthItems(state.expenses);
  const totalInc=sum(inc,x=>+x.amount),totalExp=sum(exp,x=>+x.amount);
+ const paidExpAll=sum(state.expenses.filter(x=>x.unpaid!==true),x=>+x.amount);
+ const paidExpMonth=sum(exp.filter(x=>x.unpaid!==true),x=>+x.amount);
+ const allIncome=sum(state.incomes,x=>+x.amount);
+ const overallBalance=(+state.bank||0)+(+state.cash||0)+allIncome-paidExpAll;
+ const monthNet=totalInc-paidExpMonth;
  const debtBalance=sum(state.debts.filter(d=>d.remaining>0),d=>(+d.value)*(+d.remaining));
  const monthKey=today().slice(0,7);
  const monthDebtExpenses=sum(exp.filter(x=>x.unpaid===true),x=>+x.amount);
@@ -214,20 +233,35 @@ function render(){
  document.getElementById('debtBalanceDebts').textContent=money(debtBalance);
  document.getElementById('monthIncome').textContent=money(totalInc);
  document.getElementById('monthExpense').textContent=money(totalExp);
+ document.getElementById('monthNet').textContent=money(monthNet);
+ document.getElementById('monthNet').className=monthNet>=0?'green':'red';
  for(const [src,id] of [['99','sum99'],['Uber','sumUber'],['Corrida particular','sumPrivate']])document.getElementById(id).textContent=money(sum(inc.filter(x=>x.source===src),x=>+x.amount));
  document.getElementById('sumTotal').textContent=money(totalInc);
- document.getElementById('headerReserve').textContent=money(state.bank+state.cash);
- document.getElementById('reserveCaption').textContent=money(state.bank)+' na conta + '+money(state.cash)+' em espécie';
- document.getElementById('bankBalance').textContent=money(state.bank);document.getElementById('cashBalance').textContent=money(state.cash);document.getElementById('totalBalance').textContent=money(state.bank+state.cash);
+ document.getElementById('headerReserve').textContent=money(overallBalance);
+ document.getElementById('reserveCaption').textContent='Saldo base '+money((+state.bank||0)+(+state.cash||0))+' + ganhos − despesas pagas';
+ document.getElementById('bankBalance').textContent=money(state.bank);document.getElementById('cashBalance').textContent=money(state.cash);document.getElementById('totalBalance').textContent=money(overallBalance);
  document.getElementById('paidTotal').textContent=money(sum(state.payments,x=>+x.amount));
- document.getElementById('incomeList').innerHTML=state.incomes.slice().reverse().slice(0,10).map(x=>`<div class="item"><div class="row"><div><div class="item-title">${esc(x.source)}</div><div class="item-sub">${esc(x.date)} • ${esc(x.method||'')}</div></div><div class="amount green">${money(x.amount)}</div></div>${x.note?`<div class="item-sub">${esc(x.note)}</div>`:''}</div>`).join('')||'<div class="empty">Nenhum ganho registrado ainda.</div>';
- document.getElementById('expenseList').innerHTML=state.expenses.slice().reverse().slice(0,8).map(x=>`<div class="item row"><div><div class="item-title">${esc(x.category)}</div><div class="item-sub">${esc(x.date)} ${x.note?'• '+esc(x.note):''} ${x.unpaid===true?'• Ainda não paga':''}</div></div><div class="amount red">− ${money(x.amount)}</div></div>`).join('')||'<div class="empty">Nenhuma despesa registrada.</div>';
+ document.getElementById('incomeList').innerHTML=state.incomes.slice().reverse().slice(0,30).map(x=>`<div class="item"><div class="row"><div><div class="item-title">${esc(x.source)}</div><div class="item-sub">${esc(x.date)} • ${esc(x.method||'')}</div></div><div style="text-align:right"><div class="amount green">${money(x.amount)}</div><div class="actions" style="justify-content:flex-end;margin-top:6px"><button class="small secondary" onclick="editEntry('income','${x.id}')">Editar</button><button class="small danger" onclick="deleteEntry('income','${x.id}')">Excluir</button></div></div></div>${x.note?`<div class="item-sub">${esc(x.note)}</div>`:''}</div>`).join('')||'<div class="empty">Nenhum ganho registrado ainda.</div>';
+ document.getElementById('expenseList').innerHTML=state.expenses.slice().reverse().slice(0,30).map(x=>`<div class="item"><div class="row"><div><div class="item-title">${esc(x.category)}</div><div class="item-sub">${esc(x.date)} ${x.note?'• '+esc(x.note):''} ${x.unpaid===true?'• Ainda não paga':''}</div></div><div style="text-align:right"><div class="amount red">− ${money(x.amount)}</div><div class="actions" style="justify-content:flex-end;margin-top:6px"><button class="small secondary" onclick="editEntry('expense','${x.id}')">Editar</button><button class="small danger" onclick="deleteEntry('expense','${x.id}')">Excluir</button></div></div></div></div>`).join('')||'<div class="empty">Nenhuma despesa registrada.</div>';
  const upcoming=state.debts.filter(d=>d.remaining>0 && d.status!=='Dezembro pago' && d.status!=='Começa em janeiro').sort((a,b)=>(a.next||'').localeCompare(b.next||'')).slice(0,5);
  document.getElementById('upcoming').innerHTML=upcoming.map(d=>`<div class="item row"><div><div class="item-title">${esc(d.name)}</div><div class="item-sub">${esc(d.due)} • ${d.next?esc(d.next):''}</div></div><div class="amount">${money(d.value)}</div></div>`).join('')||'<div class="empty">Nenhum vencimento próximo cadastrado.</div>';
  document.getElementById('debtCount').textContent=state.debts.filter(d=>d.remaining>0).length;
  document.getElementById('debtList').innerHTML=state.debts.map(d=>`<div class="item"><div class="row"><div><div class="item-title">${esc(d.name)}</div><div class="item-sub">${esc(d.due)} • ${d.remaining} parcela(s) restante(s)</div><div class="item-sub">${d.next?'Próximo: '+esc(d.next):''} ${d.status? '• '+esc(d.status):''}</div></div><div style="text-align:right"><div class="amount">${money(d.value)}</div>${d.remaining>0?`<button class="small" style="margin-top:7px" onclick="openPay('${d.id}')">Registrar pagamento</button>`:''}</div></div>${d.note?`<div class="item-sub">${esc(d.note)}</div>`:''}</div>`).join('');
  document.getElementById('bankInput').value=state.bank;document.getElementById('cashInput').value=state.cash;
 }
+
+function editEntry(type,id){
+ const arr=type==='income'?state.incomes:state.expenses, x=arr.find(v=>v.id===id);if(!x)return;
+ document.getElementById('editType').value=type;document.getElementById('editId').value=id;
+ document.getElementById('editTitle').textContent=type==='income'?'Editar ganho':'Editar despesa';
+ document.getElementById('editDate').value=x.date||today();document.getElementById('editAmount').value=x.amount;document.getElementById('editNote').value=x.note||'';
+ document.getElementById('editIncomeFields').style.display=type==='income'?'block':'none';document.getElementById('editExpenseFields').style.display=type==='expense'?'block':'none';
+ if(type==='income'){document.getElementById('editSource').value=x.source||'99';document.getElementById('editMethod').value=x.method||'Outro'}else{document.getElementById('editCategory').value=x.category||'Outra';document.getElementById('editUnpaid').checked=x.unpaid===true}
+ document.getElementById('editDialog').showModal();
+}
+function deleteEntry(type,id){if(!confirm('Tem certeza que deseja excluir este lançamento? O saldo e os relatórios serão recalculados.'))return;const key=type==='income'?'incomes':'expenses';state[key]=state[key].filter(x=>x.id!==id);save()}
+document.getElementById('editForm').addEventListener('submit',e=>{e.preventDefault();const type=editType.value,id=editId.value,arr=type==='income'?state.incomes:state.expenses,x=arr.find(v=>v.id===id);if(!x)return;x.date=editDate.value;x.amount=+editAmount.value;x.note=editNote.value;if(type==='income'){x.source=editSource.value;x.method=editMethod.value}else{x.category=editCategory.value;x.unpaid=editUnpaid.checked}document.getElementById('editDialog').close();save();alert('Lançamento atualizado. Saldos e relatórios recalculados!')});
+
 function openPay(id){const d=state.debts.find(x=>x.id===id);if(!d)return;document.getElementById('payDebtId').value=id;document.getElementById('payDescription').textContent=d.name+' • parcela de '+money(d.value);document.getElementById('payAmount').value=d.value;document.getElementById('payDate').value=today();document.getElementById('payDialog').showModal()}
 document.getElementById('incomeDate').value=today();document.getElementById('expenseDate').value=today();document.getElementById('payDate').value=today();
 document.getElementById('incomeForm').addEventListener('submit',e=>{e.preventDefault();state.incomes.push({id:crypto.randomUUID(),date:incomeDate.value,source:incomeSource.value,amount:+incomeAmount.value,method:incomeMethod.value,note:incomeNote.value});e.target.reset();incomeDate.value=today();save();alert('Ganho registrado!')});
